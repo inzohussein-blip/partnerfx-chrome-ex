@@ -2,11 +2,23 @@
   "manifest_version": 3,
   "name": "PartnerFX — قوالب العمولات",
   "short_name": "PartnerFX",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "تعبئة ومقارنة قوالب العمولات تلقائياً في بوابة الوكيل (Optional sharing).",
-  "permissions": ["storage", "unlimitedStorage", "alarms", "activeTab", "scripting"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "host_permissions": ["https://*.oneroyal.com/*"],
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "activeTab",
+    "scripting",
+    "notifications"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "host_permissions": [
+    "https://*.oneroyal.com/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -29,8 +41,15 @@
   "options_page": "manager/manager.html",
   "content_scripts": [
     {
-      "matches": ["https://*.oneroyal.com/*"],
-      "js": ["lib/core.js", "lib/store.js", "content/content.js"],
+      "matches": [
+        "https://*.oneroyal.com/*"
+      ],
+      "js": [
+        "lib/core.js",
+        "lib/store.js",
+        "content/content.js",
+        "content/collector.js"
+      ],
       "run_at": "document_idle"
     }
   ]

@@ -468,7 +468,7 @@
   }
 
   /** agent → template mapping key (company-qualified). */
-  const agentMapKey = (siteId, id) => (siteId && siteId !== 'oneroyal' ? siteId + ':' : '') + id;
+  const agentMapKey = P.agentMapKey;
 
   async function rememberAgentTemplate() {
     const info = agentInfo();
@@ -855,6 +855,21 @@
       saveButton: save ? textOf(save) || save.value : null,
       forms: document.forms.length,
       sampleHtml,
+      // list pages (e.g. «قائمة IB»): what the agent collector found, and sample links/tables
+      collector: typeof window.__pfxCollectorInfo === 'function' ? window.__pfxCollectorInfo() : null,
+      links: fields.length
+        ? undefined
+        : Array.from(document.querySelectorAll('a[href]'))
+            .filter((a) => isVisible(a))
+            .slice(0, 60)
+            .map((a) => ({ path: clip(a.getAttribute('href') || '', 120), text: clip(textOf(a), 50) })),
+      tables: fields.length
+        ? undefined
+        : Array.from(document.querySelectorAll('table')).slice(0, 3).map((t) => ({
+            headers: Array.from(t.querySelectorAll('thead th, thead td')).map((x) => clip(textOf(x), 40)),
+            rows: t.querySelectorAll('tbody tr').length,
+            firstRow: clip(textOf(t.querySelector('tbody tr')), 200),
+          })),
     };
   }
 

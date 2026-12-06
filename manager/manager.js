@@ -62,7 +62,7 @@
       const name = document.createElement('span');
       name.textContent = t.name;
       const n = document.createElement('small');
-      n.textContent = (t.siteId ? siteName(t.siteId) + ' · ' : '') + (t.rules || []).length + ' قاعدة';
+      n.textContent = (t.source === 'sheet' ? 'Sheets · ' : '') + (t.siteId ? siteName(t.siteId) + ' · ' : '') + (t.rules || []).length + ' قاعدة';
       li.append(name, n);
       li.addEventListener('click', () => select(t.id));
       ul.appendChild(li);
@@ -79,7 +79,7 @@
     $('#tplName').value = tpl ? tpl.name : '';
     $('#tplSite').value = (tpl && tpl.siteId) || '';
     $('#tplRules').value = !tpl ? '' : tpl.text || (tpl.notes ? '# ' + tpl.notes + '\n' : '') + P.rulesToText(tpl.rules);
-    $('#tplErrors').textContent = '';
+    $('#tplErrors').textContent = tpl && tpl.source === 'sheet' ? 'تنبيه: هذا القالب من Google Sheets — أي تعديل هنا يُستبدل عند المزامنة التالية. عدّله في الجدول.' : '';
     renderList();
     if (id === 'new') $('#tplName').focus();
   }
@@ -193,6 +193,7 @@
   $('#batchSite').addEventListener('change', () => {
     renderBatchTemplates();
     refreshTabs();
+    renderCollectedInfo();
   });
 
   async function refreshTabs() {
@@ -252,6 +253,37 @@
     $('#batchList').value = lines.join('\n');
   });
 
+  async function collectedFor(siteId) {
+    const { collected = {} } = await chrome.storage.local.get('collected');
+    return collected[siteId] || [];
+  }
+
+  async function renderCollectedInfo() {
+    const n = (await collectedFor($('#batchSite').value)).length;
+    $('#collectedInfo').textContent = n ? 'مجمّع: ' + n + ' وكيل' : 'لا يوجد مجمّع — افتح صفحة «قائمة IB» واضغط «جمع أرقام الوكلاء»';
+    $('#batchLoadCollected').disabled = !n;
+  }
+
+  async function loadCollected() {
+    const siteId = $('#batchSite').value;
+    const list = await collectedFor(siteId);
+    if (!list.length) return;
+    const map = (await Store.getUiState()).agentTemplates || {};
+    const have = new Set(P.parseBatchList($('#batchList').value).jobs.map((j) => j.agentId));
+    const lines = $('#batchList').value.trim() ? [$('#batchList').value.trim()] : [];
+    let added = 0;
+    list.forEach((a) => {
+      if (have.has(a.id)) return;
+      const t = templates.find((x) => x.id === map[P.agentMapKey(siteId, a.id)]);
+      lines.push(a.id + (t ? ', ' + t.name : ''));
+      added++;
+    });
+    $('#batchList').value = lines.join('\n');
+    $('#batchErrors').textContent = '';
+    flash($('#batchProgress'), 'أضيف ' + added + ' وكيل' + (added < list.length ? ' (الباقي موجود في القائمة)' : '') + ' — الأسطر بدون قالب تستخدم القالب الافتراضي');
+  }
+  $('#batchLoadCollected').addEventListener('click', loadCollected);
+
   $('#batchStop').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'batch:stop' }));
 
   async function renderProgress() {
@@ -268,8 +300,30 @@
   }
 
   // ---------------- results ----------------
+  /** Results shown: the live/last batch, or an archived run. */
+  async function resultSource() {
+    const id = $('#resRun').value;
+    if (!id) return Store.getBatch();
+    const { runs = [] } = await chrome.storage.local.get('runs');
+    return runs.find((r) => r.id === id) || Store.getBatch();
+  }
+
+  async function renderRuns() {
+    const sel = $('#resRun');
+    const cur = sel.value;
+    const { runs = [] } = await chrome.storage.local.get('runs');
+    sel.innerHTML = '';
+    sel.appendChild(new Option('آخر تشغيل', ''));
+    runs.forEach((r) => {
+      const bad = r.results.filter((x) => x.status !== 'match' && x.status !== 'saved').length;
+      sel.appendChild(new Option(new Date(r.at).toLocaleString('ar') + ' — ' + (r.scheduled ? 'فحص يومي' : r.mode === 'audit' ? 'مقارنة' : 'تعبئة') + ' — ' + r.siteName + ' (' + r.results.length + (bad ? '، ' + bad + ' تنبيه' : '') + ')', r.id));
+    });
+    if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  }
+  $('#resRun').addEventListener('change', renderResults);
+
   async function renderResults() {
-    const b = await Store.getBatch();
+    const b = await resultSource();
     const tb = $('#resTable tbody');
     tb.innerHTML = '';
     if (!b || !b.results.length) {
@@ -319,7 +373,7 @@
   }
 
   $('#resCsv').addEventListener('click', async () => {
-    const b = await Store.getBatch();
+    const b = await resultSource();
     if (!b || !b.results.length) return;
     const esc = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
     const lines = [['agent_id', 'agent_name', 'template', 'status', 'message', 'field', 'current', 'target', 'field_status'].map(esc).join(',')];
@@ -365,14 +419,86 @@
     } catch (e) {
       return flash($('#setMsg'), 'نص زر الحفظ ليس تعبيراً نمطياً صالحاً', '#991b1b');
     }
-    await Store.saveSettings(s);
+    await Store.saveSettings(Object.assign(await Store.getSettings(), s));
     flash($('#setMsg'), 'تم الحفظ ✓');
   });
 
   $('#setReset').addEventListener('click', async () => {
-    await Store.saveSettings({});
+    const cur = await Store.getSettings();
+    const keep = {};
+    ['scheduleEnabled', 'scheduleHour', 'scheduleNotifyAlways', 'sheetUrl', 'sheetAutoSync'].forEach((k) => (keep[k] = cur[k]));
+    await Store.saveSettings(keep);
     await loadSettings();
     flash($('#setMsg'), 'تمت الاستعادة');
+  });
+
+  // ---------------- daily audit + Google Sheets ----------------
+  for (let h = 0; h < 24; h++) $('#schHour').appendChild(new Option(String(h).padStart(2, '0') + ':00', String(h)));
+
+  async function loadAuto() {
+    const s = await Store.getSettings();
+    $('#schEnabled').checked = !!s.scheduleEnabled;
+    $('#schHour').value = String(s.scheduleHour);
+    $('#schAlways').checked = !!s.scheduleNotifyAlways;
+    $('#shUrl').value = s.sheetUrl || '';
+    $('#shAuto').checked = s.sheetAutoSync !== false;
+    renderAutoInfo();
+  }
+
+  async function renderAutoInfo() {
+    const map = (await Store.getUiState()).agentTemplates || {};
+    const n = Object.values(map).filter((id) => templates.some((t) => t.id === id)).length;
+    const al = await chrome.alarms.get('pfx-daily');
+    $('#schInfo').textContent = 'الوكلاء المحفوظون للفحص: ' + n + (al ? ' — الفحص القادم: ' + new Date(al.scheduledTime).toLocaleString('ar') : '');
+    const { sheetStatus } = await chrome.storage.local.get('sheetStatus');
+    const el = $('#shStatus');
+    if (!sheetStatus) el.textContent = 'لم تتم مزامنة بعد.';
+    else {
+      el.textContent = 'آخر مزامنة: ' + new Date(sheetStatus.at).toLocaleString('ar') + ' — ' + sheetStatus.message + ((sheetStatus.errors || []).length ? '\n' + sheetStatus.errors.join('\n') : '');
+      el.style.whiteSpace = 'pre-line';
+      el.style.color = sheetStatus.ok ? '#166534' : '#991b1b';
+    }
+  }
+
+  $('#schSave').addEventListener('click', async () => {
+    const s = await Store.getSettings();
+    s.scheduleEnabled = $('#schEnabled').checked;
+    s.scheduleHour = Number($('#schHour').value);
+    s.scheduleNotifyAlways = $('#schAlways').checked;
+    await Store.saveSettings(s);
+    await chrome.runtime.sendMessage({ type: 'schedule:update' });
+    setTimeout(renderAutoInfo, 300);
+    flash($('#schMsg'), 'تم الحفظ ✓');
+  });
+
+  $('#schRun').addEventListener('click', async () => {
+    const r = await chrome.runtime.sendMessage({ type: 'schedule:run' });
+    if (r && r.ok) flash($('#schMsg'), 'بدأ الفحص في نافذة جانبية — ستصلك نتيجة عند الانتهاء');
+    else flash($('#schMsg'), ((r && r.errors) || ['تعذر البدء']).join(' '), '#991b1b');
+  });
+
+  // must stay synchronous up to permissions.request (needs the click gesture)
+  $('#shSave').addEventListener('click', () => {
+    const url = $('#shUrl').value.trim();
+    if (url && !P.sheetCsvUrl(url)) return flash($('#shMsg'), 'الرابط ليس رابط Google Sheets صالحاً', '#991b1b');
+    const perm = url ? chrome.permissions.request({ origins: ['https://docs.google.com/*', 'https://*.googleusercontent.com/*'] }) : Promise.resolve(true);
+    perm.then(async (granted) => {
+      const s = await Store.getSettings();
+      s.sheetUrl = url;
+      s.sheetAutoSync = $('#shAuto').checked;
+      await Store.saveSettings(s);
+      if (!url) return flash($('#shMsg'), 'تم إيقاف المزامنة');
+      if (!granted) return flash($('#shMsg'), 'لم يُمنح إذن الوصول لـ Google Sheets', '#991b1b');
+      flash($('#shMsg'), 'جارٍ المزامنة…');
+      const r = await chrome.runtime.sendMessage({ type: 'sheet:sync' });
+      flash($('#shMsg'), r && r.ok ? 'تمت المزامنة ✓' : 'فشلت المزامنة', r && r.ok ? '#166534' : '#991b1b');
+      renderAutoInfo();
+    });
+  });
+
+  $('#shExport').addEventListener('click', () => {
+    if (!templates.length) return;
+    download('partnerfx-templates-sheet.csv', '\ufeff' + P.templatesToCsv(templates), 'text/csv');
   });
 
   // ---------------- backups ----------------
@@ -511,6 +637,9 @@
     if (changes.templates) loadTemplates();
     if (changes.history) renderHistory();
     if (changes.sites) loadSites();
+    if (changes.runs) renderRuns();
+    if (changes.collected) renderCollectedInfo();
+    if (changes.sheetStatus || changes.ui) renderAutoInfo();
     if (changes.batch) {
       renderProgress();
       renderResults();
@@ -524,16 +653,28 @@
   renderProgress();
   renderResults();
   renderHistory();
+  await renderRuns();
+  await loadAuto();
+  renderCollectedInfo();
   selectSite(sites[0].id);
   if (templates.length) select(templates[0].id);
 
-  // deep link from the popup: manager.html#sites?add=<url>
-  const hm = /^#(\w+)(?:\?add=(.*))?$/.exec(location.hash);
+  // deep links: manager.html#sites?add=<url>, #batch?collected=<siteId>
+  const hm = /^#(\w+)(?:\?(\w+)=(.*))?$/.exec(location.hash);
   if (hm) {
     showTab(hm[1]);
-    if (hm[2]) {
-      $('#siteSample').value = decodeURIComponent(hm[2]);
+    if (hm[2] === 'add' && hm[3]) {
+      $('#siteSample').value = decodeURIComponent(hm[3]);
       $('#siteSuggest').click();
+    } else if (hm[2] === 'collected' && hm[3]) {
+      const id = decodeURIComponent(hm[3]);
+      if (sites.some((x) => x.id === id)) {
+        $('#batchSite').value = id;
+        renderBatchTemplates();
+        refreshTabs();
+        await renderCollectedInfo();
+      }
+      await loadCollected();
     }
   }
 })();

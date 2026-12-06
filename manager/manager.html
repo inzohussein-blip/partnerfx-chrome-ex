@@ -13,6 +13,7 @@
     <button data-tab="batch">التشغيل الجماعي</button>
     <button data-tab="results">النتائج</button>
     <button data-tab="history">النسخ الاحتياطية</button>
+    <button data-tab="auto">الفحص اليومي و Sheets</button>
     <button data-tab="sites">الشركات</button>
     <button data-tab="settings">الإعدادات</button>
   </nav>
@@ -70,6 +71,8 @@
     </label>
     <div class="row" style="margin-bottom:12px">
       <button id="batchLoadSaved" title="كل وكيل طبّقت عليه قالباً من قبل، مع قالبه">تحميل الوكلاء المحفوظين</button>
+      <button id="batchLoadCollected" title="الأرقام التي جمعتها من صفحة «قائمة IB» بزر «جمع أرقام الوكلاء»">إضافة الوكلاء المجمّعين من قائمة IB</button>
+      <span id="collectedInfo" class="msg" style="color:#4b5563"></span>
     </div>
     <div class="grid">
       <label>الشركة<select id="batchSite"></select></label>
@@ -98,7 +101,8 @@
 <section id="tab-results" class="tab">
   <div class="card">
     <div class="row">
-      <h2 style="flex:1">نتائج آخر تشغيل</h2>
+      <h2 style="flex:1">النتائج</h2>
+      <select id="resRun"></select>
       <button id="resCsv">تصدير CSV</button>
       <button id="resClear">مسح</button>
     </div>
@@ -181,6 +185,40 @@
       <button id="setReset">استعادة الافتراضي</button>
       <span id="setMsg" class="msg"></span>
     </div>
+  </div>
+</section>
+
+<section id="tab-auto" class="tab">
+  <div class="card" style="margin-bottom:16px">
+    <h2>الفحص اليومي التلقائي</h2>
+    <p class="help">كل يوم في الساعة المحددة تفتح الإضافة نافذة جانبية وتقارن عمولة كل وكيل محفوظ مع قالبه (الوكيل يُحفظ مع قالبه عند تعبئته مرة واحدة). <b>لا يتم تعديل أي شيء</b> — فقط إشعار إذا وُجد اختلاف، والتفاصيل في تبويب النتائج.<br>
+    يجب أن يكون Chrome مفتوحاً وأنت مسجّل الدخول في البوابة. إذا كان الجهاز مغلقاً وقت الفحص، يعمل عند فتح Chrome.</p>
+    <div class="grid">
+      <label class="check"><span><input type="checkbox" id="schEnabled"> تفعيل الفحص اليومي</span></label>
+      <label>الساعة<select id="schHour"></select></label>
+      <label class="check"><span><input type="checkbox" id="schAlways"> إشعار حتى لو كان كل شيء مطابقاً</span></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="schSave">حفظ</button>
+      <button id="schRun">تشغيل الفحص الآن</button>
+      <span id="schMsg" class="msg"></span>
+    </div>
+    <p class="help" id="schInfo" style="margin-top:12px"></p>
+  </div>
+  <div class="card">
+    <h2>مزامنة القوالب مع Google Sheets</h2>
+    <p class="help">اكتب القوالب في جدول Google Sheets لتعدّلها أنت أو فريقك. الشكل: العمود الأول <code>field</code> (اسم الحقل أو <code>*</code>)، وكل عمود بعده قالب (اسم القالب في العنوان)، والخلية = القيمة أو النسبة <code>70%</code>.
+    أو شكل طولي بالأعمدة: <code>template</code> | <code>field</code> | <code>value</code> | <code>company</code> (اختياري).<br>
+    شارك الجدول مع حسابك في Chrome (أو انشره: ملف ← مشاركة ← نشر على الويب ← CSV). القوالب القادمة من الجدول تُستبدل عند كل مزامنة؛ القوالب الأخرى لا تتأثر.
+    لإنشاء جدول من قوالبك الحالية: «تصدير CSV للجدول» ثم في Sheets: ملف ← استيراد.</p>
+    <label>رابط الجدول<input id="shUrl" type="text" dir="ltr" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></label>
+    <label class="check"><span><input type="checkbox" id="shAuto"> مزامنة تلقائية كل ساعة</span></label>
+    <div class="row">
+      <button class="primary" id="shSave">حفظ ومزامنة الآن</button>
+      <button id="shExport">تصدير CSV للجدول</button>
+      <span id="shMsg" class="msg"></span>
+    </div>
+    <div class="help" id="shStatus" style="margin-top:12px"></div>
   </div>
 </section>
 

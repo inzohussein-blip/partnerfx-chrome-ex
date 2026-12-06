@@ -1,11 +1,11 @@
 {
   "name": "partnerfx-chrome-ext",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Chrome extension: commission templates for the partner portal",
   "scripts": {
     "test": "node --test tests/core.test.js",
-    "e2e": "node tests/e2e.js && node tests/e2e-companies.js",
+    "e2e": "node tests/e2e.js && node tests/e2e-companies.js && node tests/e2e-auto.js",
     "zip": "mkdir -p dist && zip -r dist/partnerfx-extension.zip manifest.json background.js lib content popup manager icons README.md"
   }
 }

@@ -169,3 +169,65 @@ test('company profiles', () => {
   assert.equal(P.effectiveSettings({ saveButtonPattern: 'a' }, { saveButtonPattern: 'b' }).saveButtonPattern, 'b');
   assert.equal(P.templatesForSite([{ id: 1 }, { id: 2, siteId: 'x' }, { id: 3, siteId: 'y' }], 'x').length, 2);
 });
+
+test('agent list detection', () => {
+  const site = P.DEFAULT_SITES[0];
+  const base = 'https://vc.cabinet.oneroyal.com/ar/partner/';
+  let r = P.agentsFromLinks(
+    [
+      { href: base + 'optional-sharing/657418/', text: 'مشاركة' },
+      { href: base + 'ib/657418/', text: 'MAJD SALLOUM' },
+      { href: base + 'optional-sharing/655971/', text: '' },
+      { href: base + 'optional-sharing/657418/', text: 'x' },
+    ],
+    site
+  );
+  assert.equal(r.source, 'agent-links');
+  assert.deepEqual(r.agents.map((a) => a.id), ['657418', '655971']);
+  r = P.agentsFromLinks(
+    [
+      { href: base + 'ib-details/111/', text: 'A' },
+      { href: base + 'ib-details/222/', text: 'B' },
+      { href: base + 'ib-details/333/', text: 'C' },
+      { href: base + 'reports/2026/', text: 'R' },
+    ],
+    site
+  );
+  assert.equal(r.source, 'link-group');
+  assert.deepEqual(r.agents.map((a) => a.id + a.name), ['111A', '222B', '333C']);
+  assert.equal(r.pattern, 'https://vc.cabinet.oneroyal.com/ar/partner/ib-details/{id}/');
+  const t = P.agentsFromTable(['الاسم', 'رقم الحساب', 'الرصيد'], [
+    ['MAJD', '٦٥٧٤١٨', '10.5'],
+    ['ALI', '655971', '20'],
+    ['ALI', '655971', '20'],
+  ]);
+  assert.deepEqual(t, [{ id: '657418', name: 'MAJD' }, { id: '655971', name: 'ALI' }]);
+  assert.deepEqual(P.agentsFromTable(['a', 'b'], [['x', '1.5']]), []);
+});
+
+test('sheets csv', () => {
+  const rows = P.parseCsv('\ufefffield,رئيسي 70%,خاص\r\n*,70%,\r\n"Classic Metals\\Classic Metals 2","1,5",2\n# note,,\n');
+  assert.deepEqual(rows[2], ['Classic Metals\\Classic Metals 2', '1,5', '2']);
+  const w = P.templatesFromSheet(rows);
+  assert.equal(w.layout, 'wide');
+  assert.deepEqual(w.templates, [
+    { name: 'رئيسي 70%', siteName: '', rules: [{ key: '*', value: '70%' }, { key: 'Classic Metals\\Classic Metals 2', value: '1,5' }] },
+    { name: 'خاص', siteName: '', rules: [{ key: 'Classic Metals\\Classic Metals 2', value: '2' }] },
+  ]);
+  const l = P.templatesFromSheet(P.parseCsv('template,field,value,company\nA,*,80%,Acme\nA,X,abc,Acme\nB,Y,1,'));
+  assert.equal(l.layout, 'long');
+  assert.deepEqual(l.templates.map((t) => [t.name, t.siteName, t.rules.length]), [['A', 'Acme', 1], ['B', '', 1]]);
+  assert.equal(l.errors.length, 1);
+  const csv = P.templatesToCsv(w.templates);
+  assert.deepEqual(P.templatesFromSheet(P.parseCsv(csv)).templates, w.templates);
+  assert.equal(P.sheetCsvUrl('https://docs.google.com/spreadsheets/d/AbC-1_x/edit#gid=123'), 'https://docs.google.com/spreadsheets/d/AbC-1_x/export?format=csv&gid=123');
+  assert.equal(P.sheetCsvUrl('https://docs.google.com/spreadsheets/d/e/2PACX-1v/pubhtml'), 'https://docs.google.com/spreadsheets/d/e/2PACX-1v/pub?output=csv');
+  assert.equal(P.sheetCsvUrl('nope'), null);
+});
+
+test('daily schedule', () => {
+  const now = new Date(2026, 11, 6, 10, 0).getTime();
+  assert.equal(new Date(P.nextDailyRun(now, 9)).getDate(), 7);
+  assert.equal(new Date(P.nextDailyRun(now, 11)).getHours(), 11);
+  assert.equal(new Date(P.nextDailyRun(now, 11)).getDate(), 6);
+});

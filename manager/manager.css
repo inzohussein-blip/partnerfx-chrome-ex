@@ -9,7 +9,7 @@ nav button{background:none;border:0;color:#d1d5db;padding:18px 14px;cursor:point
 nav button.active{color:#fbbf24;border-bottom-color:#fbbf24}
 .tab{display:none;padding:20px 24px}
 .tab.active{display:flex;gap:20px;align-items:flex-start}
-#tab-batch.active,#tab-results.active,#tab-settings.active,#tab-history.active{display:block}
+#tab-batch.active,#tab-results.active,#tab-settings.active,#tab-history.active,#tab-auto.active{display:block}
 td button{padding:4px 8px;font-size:12px}
 aside{width:290px;flex-shrink:0;background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 aside ul{list-style:none;margin:10px 0;padding:0;max-height:60vh;overflow:auto}
@@ -46,3 +46,6 @@ td details ul{direction:ltr;text-align:left;margin:4px 0;padding-inline-start:18
 .st.match,.st.saved{background:#dcfce7;color:#166534}
 .st.different{background:#fef3c7;color:#92400e}
 .st.error,.st.timeout,.st.verify-failed{background:#fee2e2;color:#991b1b}
+label.check span{display:flex;gap:6px;align-items:center;padding-top:22px}
+.tag{font-size:11px;background:#dcfce7;color:#166534;border-radius:6px;padding:0 5px;margin-inline-start:4px}
+.st.ok-line{color:#166534}.st.bad-line{color:#991b1b}

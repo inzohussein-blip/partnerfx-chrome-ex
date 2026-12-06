@@ -14,8 +14,11 @@
       const o = P.originForSite(s);
       return o && new RegExp('^' + o.replace(/[.]/g, '\\.').replace(/\*/g, '[^/]*')).test(tab.url || '');
     });
+    const col = known ? await send({ type: 'collector:info' }) : null;
     status.innerHTML = known
-      ? '<span class="warn">هذه ليست صفحة وكيل.</span><br>افتح صفحة عمولات وكيل في البوابة.'
+      ? col && col.count
+        ? '<span class="ok">وجدت ' + col.count + ' وكيل في هذه الصفحة ✓</span><br>اضغط زر «جمع أرقام الوكلاء» أسفل يسار الصفحة لإضافتهم للتشغيل الجماعي.'
+        : '<span class="warn">هذه ليست صفحة وكيل.</span><br>افتح صفحة عمولات وكيل، أو صفحة «قائمة IB» لجمع أرقام الوكلاء.'
       : '<span class="warn">هذا الموقع غير مضاف.</span><br>إذا كانت هذه صفحة عمولات وكيل لشركة أخرى، أضفها كشركة جديدة.';
     $('#panel').disabled = true;
     $('#diag').disabled = !known;
