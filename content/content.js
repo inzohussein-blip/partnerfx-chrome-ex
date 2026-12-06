@@ -40,9 +40,20 @@
     );
   }
 
-  function countInputs(el) {
-    return candidateInputs(el).length;
+  /** Number of field inputs under el, stopping early once it passes `limit`. */
+  function countInputs(el, limit) {
+    const lim = limit || 1;
+    let n = 0;
+    for (const i of el.querySelectorAll('input, textarea')) {
+      if (SKIP_TYPES.has((i.type || '').toLowerCase()) || !isVisible(i)) continue;
+      if (++n > lim) break;
+    }
+    return n;
   }
+
+  const isUnit = (t) => /^(point\s*\/\s*lot|points?|pips?|%|usd|\$|lot)$/i.test(t);
+  const isFillAll = (t) => /^(fill all( fields)?|ملء الكل|تعبئة الكل)$/i.test(t);
+  const isPlatformHeading = (t) => /^MT\s?\d/i.test(t);
 
   /** Largest ancestor (up to 5 levels) that contains this input only. */
   function soloContainer(input) {
@@ -79,39 +90,105 @@
     return withMax[0] || c.find((t) => t.length < 200) || '';
   }
 
-  /** Title shown above the field, e.g. "MT5 RoyalPlatforms-Real / Classic Cryptos\Classic Crypto 1". */
+  const headingOk = (t, label) => t && t.length < 250 && t !== label && !hasMax(t) && !isUnit(t) && !isFillAll(t);
+
+  /**
+   * Title shown above the field, e.g. "MT5 RoyalPlatforms-Real / Classic Cryptos\Classic Crypto 1".
+   * For "Fill all fields" groups (one heading over several symbol inputs)
+   * every input of the group gets the group heading.
+   */
   function findHeading(input, solo, label) {
-    const start = solo || input.parentElement;
-    let s = start && start.previousElementSibling;
-    for (let k = 0; s && k < 3; k++, s = s.previousElementSibling) {
-      if (s.querySelector && s.querySelector('input, textarea, select')) break;
-      const t = textOf(s);
-      if (t && t.length < 250 && !hasMax(t)) return t;
-    }
     if (solo) {
-      const h = Array.from(solo.querySelectorAll('h1,h2,h3,h4,h5,h6,strong,b,.title,.card-title')).map(textOf).find((t) => t && t !== label && !hasMax(t));
+      const inside = Array.from(solo.querySelectorAll('h1,h2,h3,h4,h5,h6,strong,b,.title,.card-title,label,div,p,span'))
+        .filter((el) => !el.querySelector('input, textarea'))
+        .map(textOf)
+        .filter((t) => headingOk(t, label));
+      const h = inside.find(isPlatformHeading) || inside.find((t) => t.indexOf(' / ') !== -1);
       if (h) return h;
     }
+    const start = solo || input.parentElement;
+    let s = start && start.previousElementSibling;
+    for (let k = 0; s && k < 15; k++, s = s.previousElementSibling) {
+      const hasInput = s.querySelector && s.querySelector('input, textarea, select');
+      if (hasInput) {
+        // a sibling field with a heading of its own ends the search
+        if (k > 0 && !/^(button|a)$/i.test(s.tagName) && Array.from(s.querySelectorAll('h1,h2,h3,h4,h5,h6')).length) break;
+        continue;
+      }
+      if (/^(button|a)$/i.test(s.tagName)) continue;
+      const t = textOf(s);
+      if (headingOk(t, label)) return t;
+    }
     return '';
+  }
+
+  /**
+   * Sharing-scheme titles, e.g. "Classic & Cent 64% on FX etc & 107% on Gold".
+   * Returns a function giving the scheme title that precedes a field.
+   */
+  function sectionResolver(inputs) {
+    if (!inputs.length) return () => '';
+    // container that holds all fields
+    let box = inputs[0].parentElement;
+    const last = inputs[inputs.length - 1];
+    while (box && !box.contains(last)) box = box.parentElement;
+    if (!box) return () => '';
+    const titles = [];
+    const seen = new Set();
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT);
+    for (let el = walker.currentNode; el; el = walker.nextNode()) {
+      if (el.matches('input, textarea, select, button, a, script, style, label') || el.querySelector('input, textarea, select')) continue;
+      if (!el.matches('h1,h2,h3,h4,h5,h6,legend,.card-header,.card-title,.panel-heading,.section-title,.title,strong,b')) {
+        // other elements count only when visually prominent
+        const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (!own) continue;
+        const cs = getComputedStyle(el);
+        if (parseFloat(cs.fontSize) < 18 && Number(cs.fontWeight) < 600) continue;
+      }
+      const t = textOf(el);
+      if (!t || t.length < 5 || t.length > 250 || hasMax(t) || isUnit(t) || isFillAll(t) || isPlatformHeading(t)) continue;
+      if (seen.has(el)) continue;
+      // keep the outermost element of a title (skip nested spans of an h3)
+      if (titles.length && titles[titles.length - 1].el.contains(el)) continue;
+      seen.add(el);
+      titles.push({ el, text: t });
+    }
+    // only titles that are directly followed by fields are scheme titles
+    return (input) => {
+      let found = '';
+      for (const t of titles) {
+        if (t.el.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) found = t.text;
+        else break;
+      }
+      return found;
+    };
   }
 
   function scanFields() {
     let fields = candidateInputs().map((el) => {
       const solo = soloContainer(el);
       const label = findLabel(el, solo);
+      const unit = solo ? Array.from(solo.querySelectorAll('span, div, small')).map(textOf).find(isUnit) || '' : '';
       return {
         el,
         label,
         key: P.cleanLabel(label),
         fullKey: P.cleanLabel(findHeading(el, solo, label)),
         max: P.extractMax(label),
+        unit,
         raw: el.value,
         readOnly: !!(el.readOnly || el.disabled),
       };
     });
     fields = fields.filter((f) => f.key);
     const withMax = fields.filter((f) => !isNaN(f.max));
-    return withMax.length ? withMax : fields;
+    if (withMax.length) fields = withMax;
+    const sectionOf = sectionResolver(fields.map((f) => f.el));
+    fields.forEach((f) => {
+      f.section = sectionOf(f.el);
+      if (f.fullKey && P.normalizeKey(f.fullKey) === P.normalizeKey(f.key)) f.fullKey = '';
+    });
+    return fields;
   }
 
   async function waitForFields(timeoutMs) {
@@ -153,19 +230,24 @@
     el.blur();
   }
 
+  const AR_SEP = '\u066B';
+
   function separatorFor(el) {
     const pref = state.settings.decimalSeparator;
-    if (pref === '.' || pref === ',') return pref;
+    if (pref === '.' || pref === ',' || pref === AR_SEP) return pref;
     if ((el.type || '').toLowerCase() === 'number') return '.';
-    const v = P.toWesternDigits(el.value || '');
+    const raw = el.value || '';
+    if (raw.indexOf(AR_SEP) !== -1) return AR_SEP;
+    const v = P.toWesternDigits(raw);
     if (v.indexOf(',') !== -1 && v.indexOf('.') === -1) return ',';
     return '.';
   }
 
-  /** Write a number; if the input rejects it, retry with the other separator. */
+  /** Write a number; if the input rejects it, retry with the other separators. */
   function writeNumber(el, target) {
     const first = separatorFor(el);
-    for (const sep of [first, first === '.' ? ',' : '.']) {
+    const order = [first].concat(['.', ',', AR_SEP].filter((x) => x !== first));
+    for (const sep of order) {
       setNativeValue(el, P.formatNumber(target, sep));
       if (P.nearlyEqual(P.parseNumber(el.value), target)) return true;
     }
@@ -390,6 +472,7 @@
   td.n{direction:ltr;text-align:left;font-family:Consolas,monospace;white-space:nowrap}
   tr{cursor:pointer}
   tr:hover td{background:#f9fafb}
+  tr.sec td{background:#111;color:#fbbf24;font-weight:bold;direction:ltr;text-align:left;cursor:default;position:sticky;top:14px}
   tr.diff td{background:#fffbeb}tr.bad td{background:#fef2f2}tr.applied td{background:#eff6ff}
   .st{font-size:11px;padding:1px 6px;border-radius:8px;white-space:nowrap}
   .st.same{background:#dcfce7;color:#166534}.st.diff{background:#fef3c7;color:#92400e}.st.bad{background:#fee2e2;color:#991b1b}.st.muted{background:#f3f4f6;color:#6b7280}.st.applied{background:#dbeafe;color:#1e40af}
@@ -460,6 +543,7 @@
     panelOpen = open === undefined ? !panelOpen : open;
     $('#panel').hidden = !panelOpen;
     $('#launcher').style.display = panelOpen ? 'none' : '';
+    Store.setUiState({ panelOpen });
     if (panelOpen) runCompare();
   }
 
@@ -511,10 +595,21 @@
     const table = document.createElement('table');
     table.innerHTML = '<thead><tr><th>الحقل</th><th>الحالي</th><th>القالب</th><th>الحالة</th></tr></thead>';
     const tb = document.createElement('tbody');
+    let lastSection = null;
     res.rows.forEach((r) => {
       const applied = appliedSet && appliedSet.has(r);
       if (state.onlyDiff && r.status === 'same' && !applied) return;
       if (state.onlyDiff && r.status === 'no-rule') return;
+      if (r.field.section !== lastSection) {
+        lastSection = r.field.section;
+        const sr = document.createElement('tr');
+        sr.className = 'sec';
+        const sc = document.createElement('td');
+        sc.colSpan = 4;
+        sc.textContent = r.field.section || '—';
+        sr.appendChild(sc);
+        tb.appendChild(sr);
+      }
       const [txt, cls] = applied ? ['تمت التعبئة', 'applied'] : STATUS[r.status];
       const tr = document.createElement('tr');
       tr.className = applied ? 'applied' : cls;
@@ -525,8 +620,8 @@
         tr.appendChild(d);
         return d;
       };
-      const k = td('k', r.field.key + (isNaN(r.field.max) ? '' : '  (max ' + r.field.max + ')'));
-      if (r.field.fullKey) k.title = r.field.fullKey;
+      const k = td('k', displayName(r.field) + (isNaN(r.field.max) ? '' : '  (max ' + r.field.max + (r.field.unit ? ' ' + r.field.unit : '') + ')'));
+      k.title = [r.field.section, r.field.fullKey, r.field.key].filter(Boolean).join('\n') + (r.rule ? '\nالقاعدة: ' + r.rule.key + ' = ' + r.rule.value : '');
       td('n', isNaN(r.current) ? r.field.raw || '—' : P.formatNumber(r.current, '.'));
       td('n', r.target === null ? (r.rule ? String(r.rule.value) : '—') : P.formatNumber(r.target, '.') + (/%|٪/.test(String(r.rule && r.rule.value)) ? '  (' + r.rule.value + ')' : ''));
       const st = td('', '');
@@ -651,7 +746,7 @@
   function diffList(res) {
     return res.rows
       .filter((r) => r.status !== 'same' && r.status !== 'no-rule')
-      .map((r) => ({ key: r.field.key, current: isNaN(r.current) ? r.field.raw : r.current, target: r.target, status: r.status }))
+      .map((r) => ({ key: (r.field.section ? r.field.section + P.SECTION_SEP : '') + displayName(r.field), current: isNaN(r.current) ? r.field.raw : r.current, target: r.target, status: r.status }))
       .concat(res.missing.map((m) => ({ key: m.key, current: null, target: m.value, status: 'missing' })));
   }
 
@@ -684,7 +779,11 @@
       url: location.pathname,
       htmlLang: document.documentElement.lang,
       detectedFields: fields.length,
-      fields: fields.slice(0, 15).map((f) => ({ key: f.key, fullKey: f.fullKey, max: f.max, raw: f.raw, type: f.el.type, readOnly: f.readOnly })),
+      sections: Array.from(new Set(fields.map((f) => f.section))).map((sec) => ({ title: sec, fields: fields.filter((f) => f.section === sec).length })),
+      fields: fields
+        .filter((f, i) => i < 10 || /fill|metals 1/i.test(f.fullKey) || i % 100 === 0)
+        .slice(0, 30)
+        .map((f) => ({ section: f.section, key: f.key, fullKey: f.fullKey, max: f.max, unit: f.unit, raw: f.raw, type: f.el.type, readOnly: f.readOnly })),
       inputs,
       buttons,
       saveButton: save ? textOf(save) || save.value : null,
@@ -697,6 +796,12 @@
   // Boot / lifecycle
   // ======================================================================
 
+  /** "heading" or "heading › label" when the label is not part of the heading (symbol groups). */
+  function displayName(f) {
+    if (!f.fullKey) return f.key;
+    return P.normalizeKey(f.fullKey).endsWith(P.normalizeKey(f.key)) ? f.fullKey : f.fullKey + ' › ' + f.key;
+  }
+
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   async function loadData() {
@@ -704,6 +809,7 @@
     state.templates = await Store.getTemplates();
     const ui = await Store.getUiState();
     state.autoSave = !!ui.autoSave;
+    state.panelWasOpen = !!ui.panelOpen;
     const id = P.agentIdFromUrl(location.pathname);
     const mapped = id && ui.agentTemplates && ui.agentTemplates[id];
     const pick = [state.templateId, mapped, ui.lastTemplateId].find((x) => x && state.templates.some((t) => t.id === x));
@@ -720,6 +826,11 @@
     host.style.display = '';
     state.fields = scanFields();
     render();
+    if (state.panelWasOpen) {
+      // reopen after a reload (e.g. after saving) and compare once fields are rendered
+      togglePanel(true);
+      waitForFields(state.settings.fieldWaitMs).then(() => runCompare());
+    }
     batchStep();
   }
 
@@ -736,6 +847,8 @@
     } else if (msg.type === 'page:info') {
       const f = scanFields();
       sendResponse({ agent: agentInfo(), fieldCount: f.length, sample: f.slice(0, 5).map((x) => ({ key: x.key, fullKey: x.fullKey, max: x.max, raw: x.raw })) });
+    } else if (msg.type === 'page:fields') {
+      sendResponse(scanFields().map((f) => ({ section: f.section, key: f.key, fullKey: f.fullKey, max: f.max, unit: f.unit, raw: f.raw })));
     } else if (msg.type === 'page:diagnose') {
       sendResponse(diagnose());
     } else if (msg.type === 'batch:update') {

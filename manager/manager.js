@@ -66,13 +66,26 @@
     selectedId = id;
     const tpl = templates.find((t) => t.id === id);
     $('#tplName').value = tpl ? tpl.name : '';
-    $('#tplRules').value = tpl ? P.rulesToText(tpl.rules) : '';
+    $('#tplRules').value = !tpl ? '' : tpl.text || (tpl.notes ? '# ' + tpl.notes + '\n' : '') + P.rulesToText(tpl.rules);
     $('#tplErrors').textContent = '';
     renderList();
     if (id === 'new') $('#tplName').focus();
   }
 
   $('#tplNew').addEventListener('click', () => select('new'));
+
+  $('#tplPct').addEventListener('click', async () => {
+    const raw = prompt('نسبة الوكيل من الحد الأقصى (max) لكل الحقول، مثال: 70', '70');
+    if (raw === null) return;
+    const pct = P.parseNumber(raw.replace(/[%٪]/g, ''));
+    if (isNaN(pct) || pct < 0 || pct > 100) return alert('أدخل نسبة بين 0 و 100');
+    const tpl = P.percentTemplate('رئيسي ' + pct + '%', pct);
+    let name = tpl.name;
+    for (let i = 2; templates.some((t) => t.name === name); i++) name = tpl.name + ' (' + i + ')';
+    const saved = await Store.upsertTemplate(Object.assign(tpl, { name }));
+    await loadTemplates();
+    select(saved.id);
+  });
 
   $('#tplSave').addEventListener('click', async () => {
     const name = $('#tplName').value.trim();
@@ -84,7 +97,9 @@
     errs.push(...errors);
     $('#tplErrors').textContent = errs.join('\n');
     if (errs.length) return;
-    const saved = await Store.upsertTemplate({ id: selectedId === 'new' ? undefined : selectedId, name, rules });
+    const text = $('#tplRules').value;
+    const notes = (text.match(/^#\s*(.+)$/m) || [])[1] || '';
+    const saved = await Store.upsertTemplate({ id: selectedId === 'new' ? undefined : selectedId, name, rules, notes, text });
     selectedId = saved.id;
     await loadTemplates();
     select(saved.id);
@@ -129,10 +144,11 @@
         const existing = all.find((x) => x.name.trim().toLowerCase() === t.name.trim().toLowerCase());
         if (existing) {
           existing.rules = rules;
+          existing.text = typeof t.text === 'string' ? t.text : undefined;
           existing.updatedAt = Date.now();
           updated++;
         } else {
-          all.push({ id: Store.uid(), name: t.name, rules, updatedAt: Date.now() });
+          all.push({ id: Store.uid(), name: t.name, rules, text: typeof t.text === 'string' ? t.text : undefined, updatedAt: Date.now() });
           added++;
         }
       }

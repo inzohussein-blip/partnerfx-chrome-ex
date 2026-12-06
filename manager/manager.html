@@ -21,6 +21,7 @@
   <aside>
     <div class="row">
       <button class="primary" id="tplNew">+ قالب جديد</button>
+      <button id="tplPct" title="قالب يعطي الوكيل نسبة ثابتة من الحد الأقصى لكل الحقول">+ قالب نسبة %</button>
     </div>
     <ul id="tplList"></ul>
     <div class="row">
@@ -33,13 +34,14 @@
     <div id="editorForm" hidden>
       <label>اسم القالب<input id="tplName" type="text"></label>
       <label>القواعد — سطر لكل حقل:
-        <textarea id="tplRules" spellcheck="false" placeholder="Classic Cryptos\Classic Crypto 1 = 4.5&#10;Classic Cryptos\Classic Crypto 2 = 50%&#10;Classic ETFs\* = 0"></textarea>
+        <textarea id="tplRules" spellcheck="false" placeholder="* = 70%&#10;Classic Cryptos\Classic Crypto 1 = 4.5&#10;ECN* :: * = 80%"></textarea>
       </label>
       <div class="help">
         <b>الصيغة:</b> <code>اسم الحقل = القيمة</code> أو الصق مباشرة من Excel (عمودان: الاسم ثم القيمة).<br>
         • القيمة رقم (<code>4.5</code> أو <code>4,5</code>) أو <b>نسبة من الحد الأقصى</b> مثل <code>50%</code>.<br>
         • اسم الحقل كما يظهر في الصفحة (بدون <code>(max: …)</code>)، ويمكن استخدام العنوان الكامل مثل <code>MT5 RoyalPlatforms-Real / Classic Energies</code>.<br>
-        • <code>*</code> تطابق أي نص: <code>Classic Cryptos\* = 0</code>. القواعد المحددة تتقدم على قواعد <code>*</code>.<br>
+        • <code>*</code> تطابق أي نص: <code>* = 70%</code> تعني «الوكيل يأخذ 70% من الحد الأقصى لكل الحقول». القواعد المحددة بالاسم تتقدم على قواعد <code>*</code>، وبين قواعد <code>*</code> يُطبّق الأول.<br>
+        • لتحديد خطة مشاركة (العنوان الكبير مثل <code>Classic &amp; Cent 64%…</code>) استخدم <code>::</code> بين اسم الخطة والحقل: <code>ECN* :: * = 80%</code> أو <code>Classic &amp; Cent* :: Classic FX\Classic FX Majors = 5</code>.<br>
         • الأسطر التي تبدأ بـ <code>#</code> ملاحظات.
       </div>
       <div id="tplErrors" class="errors"></div>
@@ -112,6 +114,7 @@
           <option value="auto">تلقائي (حسب الحقل)</option>
           <option value=".">نقطة 0.5</option>
           <option value=",">فاصلة 0,5</option>
+          <option value="٫">عربي ٠٫٥</option>
         </select>
       </label>
       <label>انتظار بعد الحفظ (ملّي ثانية)<input id="setSaveWait" type="number" min="500" step="500"></label>

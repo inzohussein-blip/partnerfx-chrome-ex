@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PartnerFX — قوالب العمولات",
   "short_name": "PartnerFX",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "تعبئة ومقارنة قوالب العمولات تلقائياً في بوابة الوكيل (Optional sharing).",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": ["https://*.oneroyal.com/*"],

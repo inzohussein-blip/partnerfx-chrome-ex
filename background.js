@@ -180,6 +180,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // async response
 });
 
+// First install: add the ready-made 70% / 80% templates.
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason !== 'install') return;
+  const existing = await Store.getTemplates();
+  if (existing.length) return;
+  for (const t of P.DEFAULT_TEMPLATES) await Store.upsertTemplate(t);
+});
+
 // A job that never reports (page error, login expired…) is skipped.
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== WATCHDOG) return;

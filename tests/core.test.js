@@ -111,3 +111,36 @@ test('batch list and urls', () => {
   );
   assert.equal(P.agentUrl(P.DEFAULT_SETTINGS.baseUrl, '5'), 'https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/5/');
 });
+
+test('section-qualified keys and percent templates', () => {
+  const S1 = 'Classic & Cent 64% on FX etc & 107% on Gold';
+  const S2 = 'ECN -> $7 Commission / $2.5 Rebate (36%) & Prime -> $3.5 Commission / $1.25 Rebate (36%)';
+  const f = [
+    { section: S1, key: 'Classic Cryptos\\Classic Crypto 1', fullKey: 'MT5 RoyalPlatforms-Real / Classic Cryptos\\Classic Crypto 1', max: 9, raw: '٠٫٠٠٠٠٠٠' },
+    { section: S2, key: 'Classic Cryptos\\Classic Crypto 1', fullKey: 'MT5 RoyalPlatforms-Real / Classic Cryptos\\Classic Crypto 1', max: 36, raw: '٢٥٫٢' },
+    { section: S2, key: 'Classic Cryptos\\Classic Crypto 1', fullKey: 'MT5_Live1 / Classic Cryptos\\Classic Crypto 1', max: 36, raw: '0' },
+    { section: S1, key: 'XAUUSDs', fullKey: 'MT5 RoyalPlatforms-Real / MT5 RoyalPlatforms-Real / Classic Metals\\Classic Metals 1', max: 15, raw: '0' },
+  ];
+  // 70% of max everywhere
+  let r = P.compareFields(f, P.percentTemplate('x', 70));
+  assert.deepEqual(r.rows.map((x) => x.target), [6.3, 25.2, 25.2, 10.5]);
+  assert.deepEqual(r.rows.map((x) => x.status), ['diff', 'same', 'diff', 'diff']);
+  // section-specific override
+  r = P.compareFields(f, { rules: [{ key: 'ECN* :: *', value: '80%' }, { key: '*', value: '70%' }] });
+  assert.deepEqual(r.rows.map((x) => x.target), [6.3, 28.8, 28.8, 10.5]);
+  // exact section-qualified rule
+  r = P.compareFields(f, { rules: [{ key: S1 + ' :: Classic Cryptos\\Classic Crypto 1', value: '1' }] });
+  assert.deepEqual(r.rows.map((x) => x.status), ['diff', 'no-rule', 'no-rule', 'no-rule']);
+  // capture picks unique names
+  const keys = P.rulesFromFields(f).map((x) => x.key);
+  assert.deepEqual(keys, [
+    S1 + ' :: Classic Cryptos\\Classic Crypto 1',
+    S2 + ' :: MT5 RoyalPlatforms-Real / Classic Cryptos\\Classic Crypto 1',
+    'MT5_Live1 / Classic Cryptos\\Classic Crypto 1',
+    'XAUUSDs',
+  ]);
+  // round-trip through text
+  const back = P.parseRulesText(P.rulesToText(P.rulesFromFields(f))).rules;
+  assert.equal(back.length, 4);
+  assert.equal(P.formatNumber(25.2, '٫'), '٢٥٫٢');
+});
