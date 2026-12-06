@@ -12,6 +12,8 @@
     <button data-tab="templates" class="active">القوالب</button>
     <button data-tab="batch">التشغيل الجماعي</button>
     <button data-tab="results">النتائج</button>
+    <button data-tab="history">النسخ الاحتياطية</button>
+    <button data-tab="sites">الشركات</button>
     <button data-tab="settings">الإعدادات</button>
   </nav>
 </header>
@@ -32,7 +34,10 @@
   <div class="editor" id="editor">
     <p class="empty" id="editorEmpty">اختر قالباً من القائمة أو أنشئ قالباً جديداً.<br>أسهل طريقة: افتح صفحة وكيل قيمه صحيحة واضغط «التقاط كقالب» في لوحة الصفحة.</p>
     <div id="editorForm" hidden>
-      <label>اسم القالب<input id="tplName" type="text"></label>
+      <div class="grid">
+        <label>اسم القالب<input id="tplName" type="text"></label>
+        <label>الشركة<select id="tplSite"></select></label>
+      </div>
       <label>القواعد — سطر لكل حقل:
         <textarea id="tplRules" spellcheck="false" placeholder="* = 70%&#10;Classic Cryptos\Classic Crypto 1 = 4.5&#10;ECN* :: * = 80%"></textarea>
       </label>
@@ -60,10 +65,14 @@
   <div class="card">
     <h2>تشغيل قالب على عدة وكلاء</h2>
     <p class="help">ستفتح الإضافة صفحة كل وكيل بالترتيب، تقارن القيم مع القالب، وتعبّئ الفروقات وتضغط حفظ (حسب الوضع). يجب أن تكون مسجّل الدخول في البوابة.</p>
-    <label>رقم الوكيل في كل سطر — ويمكن تحديد قالب مختلف لكل وكيل: <code>657418, اسم القالب</code>
+    <label><span>رقم الوكيل في كل سطر — ويمكن تحديد قالب مختلف لكل وكيل: <code>657418, اسم القالب</code></span>
       <textarea id="batchList" class="short" spellcheck="false" placeholder="657418&#10;655971, Classic 64%"></textarea>
     </label>
+    <div class="row" style="margin-bottom:12px">
+      <button id="batchLoadSaved" title="كل وكيل طبّقت عليه قالباً من قبل، مع قالبه">تحميل الوكلاء المحفوظين</button>
+    </div>
     <div class="grid">
+      <label>الشركة<select id="batchSite"></select></label>
       <label>القالب الافتراضي (للأسطر بدون قالب)<select id="batchTpl"></select></label>
       <label>الوضع
         <select id="batchMode">
@@ -101,12 +110,58 @@
   </div>
 </section>
 
+<!-- ============ History ============ -->
+<section id="tab-history" class="tab">
+  <div class="card">
+    <h2>النسخ الاحتياطية</h2>
+    <p class="help">قبل كل تعبئة (يدوية أو جماعية) تُحفظ القيم القديمة للحقول التي ستتغير. للتراجع: افتح صفحة الوكيل واضغط «↶ تراجع» في اللوحة، أو احفظ النسخة هنا كقالب وطبّقه. يُحتفظ بآخر 300 نسخة.</p>
+    <table id="histTable">
+      <thead><tr><th>التاريخ</th><th>الشركة</th><th>الوكيل</th><th>القالب المطبّق</th><th>حقول</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ Companies ============ -->
+<section id="tab-sites" class="tab">
+  <aside>
+    <div class="row"><button class="primary" id="siteNew">+ شركة جديدة</button></div>
+    <ul id="siteList"></ul>
+  </aside>
+  <div class="editor">
+    <div id="siteForm">
+      <p class="help">
+        لإضافة شركة: افتح صفحة عمولات أي وكيل في بوابتها، انسخ الرابط والصقه في «رابط مثال» واضغط «اقتراح». ستحوّل الإضافة رقم الوكيل إلى <code>{id}</code>.
+        ثم احفظ ووافق على إذن الوصول للموقع، وأعد تحميل صفحة البوابة.<br>
+        تعمل الإضافة تلقائياً إذا كانت تسميات الحقول تحتوي <code>(max: …)</code> كما في OneRoyal. إذا كانت البوابة مختلفة، أرسل «نسخ تشخيص الصفحة» للمطوّر.
+      </p>
+      <div class="row" style="margin-bottom:12px">
+        <input id="siteSample" type="text" dir="ltr" placeholder="https://portal.example.com/en/ib/12345/commissions" style="flex:1">
+        <button id="siteSuggest">اقتراح</button>
+      </div>
+      <div class="grid">
+        <label>اسم الشركة<input id="siteName" type="text"></label>
+        <label><span>نمط رابط صفحة الوكيل (<code>{id}</code> = رقم الوكيل، <code>*</code> = أي نص)</span><input id="sitePattern" type="text" dir="ltr"></label>
+        <label><span>رابط التشغيل الجماعي (<code>{id}</code>)</span><input id="siteBatchUrl" type="text" dir="ltr"></label>
+        <label>نص زر الحفظ (اختياري)<input id="siteSavePattern" type="text" dir="ltr" placeholder="يستخدم الإعداد العام"></label>
+        <label>محدد CSS لزر الحفظ (اختياري)<input id="siteSaveSelector" type="text" dir="ltr"></label>
+        <label>محدد CSS لحقول العمولة (اختياري)<input id="siteFieldSelector" type="text" dir="ltr" placeholder="input.form-control"></label>
+      </div>
+      <div id="siteErrors" class="errors"></div>
+      <div class="row">
+        <button class="primary" id="siteSave">حفظ الشركة</button>
+        <button class="danger" id="siteDel">حذف</button>
+        <span id="siteMsg" class="msg"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ============ Settings ============ -->
 <section id="tab-settings" class="tab">
   <div class="card">
     <h2>الإعدادات</h2>
     <div class="grid">
-      <label>رابط صفحة الوكلاء (الرقم يضاف في النهاية)<input id="setBaseUrl" type="text" dir="ltr"></label>
       <label>نص زر الحفظ (تعبير نمطي، مفصول بـ |)<input id="setSavePattern" type="text" dir="ltr"></label>
       <label>محدد CSS لزر الحفظ (اختياري، يتقدم على النص)<input id="setSaveSelector" type="text" dir="ltr" placeholder="form button[type=submit]"></label>
       <label>الفاصل العشري عند الكتابة

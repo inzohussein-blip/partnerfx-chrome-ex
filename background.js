@@ -21,7 +21,7 @@ async function setBatch(batch) {
 
 async function navigateToCurrent(batch) {
   const job = batch.jobs[batch.index];
-  const url = P.agentUrl(batch.baseUrl, job.agentId);
+  const url = P.siteAgentUrl(batch.site, job.agentId, batch.refUrl);
   batch.phase = 'apply';
   batch.jobStartedAt = Date.now();
   await setBatch(batch);
@@ -67,8 +67,9 @@ async function recordResult(batch, result) {
 }
 
 async function startBatch(msg) {
-  const templates = await Store.getTemplates();
-  const settings = await Store.getSettings();
+  const site = (await Store.getSites()).find((x) => x.id === (msg.siteId || 'oneroyal'));
+  if (!site) return { ok: false, errors: ['الشركة غير موجودة'] };
+  const templates = P.templatesForSite(await Store.getTemplates(), site.id);
   const jobs = [];
   const errors = [];
   for (const j of msg.jobs) {
@@ -76,13 +77,14 @@ async function startBatch(msg) {
       ? templates.find((t) => t.name.trim().toLowerCase() === j.templateName.trim().toLowerCase())
       : templates.find((t) => t.id === msg.defaultTemplateId);
     if (!tpl) {
-      errors.push('الوكيل ' + j.agentId + ': القالب «' + (j.templateName || '؟') + '» غير موجود');
+      errors.push('الوكيل ' + j.agentId + ': القالب «' + (j.templateName || '؟') + '» غير موجود لهذه الشركة');
       continue;
     }
     jobs.push({ agentId: j.agentId, templateId: tpl.id, templateName: tpl.name });
   }
   if (errors.length) return { ok: false, errors };
   if (!jobs.length) return { ok: false, errors: ['القائمة فارغة'] };
+  if (!P.siteAgentUrl(site, '1', msg.refUrl)) return { ok: false, errors: ['حدد «رابط التشغيل الجماعي» لهذه الشركة في تبويب الشركات'] };
 
   let tabId = msg.tabId;
   if (!tabId) {
@@ -93,7 +95,8 @@ async function startBatch(msg) {
     running: true,
     mode: msg.mode === 'audit' ? 'audit' : 'fill',
     tabId,
-    baseUrl: msg.baseUrl || settings.baseUrl,
+    site,
+    refUrl: msg.refUrl && P.matchSite(msg.refUrl, [site]) ? msg.refUrl : null,
     jobs,
     index: 0,
     phase: 'apply',
@@ -133,7 +136,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const b = await getBatch();
         if (!b || !b.running || !sender.tab || sender.tab.id !== b.tabId) return null;
         const job = b.jobs[b.index];
-        if (!job || job.agentId !== msg.agentId) return null;
+        if (!job || job.agentId !== msg.agentId || (msg.siteId && msg.siteId !== b.site.id)) return null;
         const template = (await Store.getTemplates()).find((t) => t.id === job.templateId);
         if (!template) {
           await recordResult(b, { status: 'error', message: 'القالب حُذف أثناء التشغيل' });
@@ -215,4 +218,43 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
     chrome.alarms.clear(WATCHDOG);
     chrome.action.setBadgeText({ text: '' });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Other companies: the content script is registered at runtime for the
+// domains of the company profiles the user added and granted access to.
+// ---------------------------------------------------------------------------
+const DYN_ID = 'pfx-companies';
+
+async function syncCompanyScripts() {
+  const sites = await Store.getSites();
+  const origins = [];
+  for (const site of sites) {
+    const o = P.originForSite(site);
+    if (!o || /oneroyal\.com/.test(o) || origins.includes(o)) continue;
+    if (await chrome.permissions.contains({ origins: [o] })) origins.push(o);
+  }
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [DYN_ID] });
+  } catch (e) {
+    /* not registered yet */
+  }
+  if (!origins.length) return;
+  await chrome.scripting.registerContentScripts([
+    {
+      id: DYN_ID,
+      matches: origins,
+      js: ['lib/core.js', 'lib/store.js', 'content/content.js'],
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    },
+  ]);
+}
+
+chrome.runtime.onInstalled.addListener(() => syncCompanyScripts());
+chrome.runtime.onStartup.addListener(() => syncCompanyScripts());
+chrome.permissions.onAdded.addListener(() => syncCompanyScripts());
+chrome.permissions.onRemoved.addListener(() => syncCompanyScripts());
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.sites) syncCompanyScripts();
 });

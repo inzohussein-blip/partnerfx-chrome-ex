@@ -105,11 +105,8 @@ test('batch list and urls', () => {
   ]);
   assert.equal(errors.length, 1);
   assert.equal(P.agentIdFromUrl('https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/657418/'), '657418');
-  assert.equal(
-    P.agentUrl('https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/657418/', '1'),
-    'https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/1/'
-  );
-  assert.equal(P.agentUrl(P.DEFAULT_SETTINGS.baseUrl, '5'), 'https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/5/');
+  assert.equal(P.agentIdFromUrl('https://vc.cabinet.oneroyal.com/en/partner/optional-sharing/657418?x=1'), '657418');
+  assert.equal(P.agentIdFromUrl('https://vc.cabinet.oneroyal.com/ar/partner/ib-list/'), null);
 });
 
 test('section-qualified keys and percent templates', () => {
@@ -143,4 +140,32 @@ test('section-qualified keys and percent templates', () => {
   const back = P.parseRulesText(P.rulesToText(P.rulesFromFields(f))).rules;
   assert.equal(back.length, 4);
   assert.equal(P.formatNumber(25.2, '٫'), '٢٥٫٢');
+});
+
+test('company profiles', () => {
+  const site = P.DEFAULT_SITES[0];
+  assert.equal(
+    P.siteAgentUrl(site, '1', 'https://vc.cabinet.oneroyal.com/en/partner/optional-sharing/657418/'),
+    'https://vc.cabinet.oneroyal.com/en/partner/optional-sharing/1/'
+  );
+  assert.equal(P.siteAgentUrl(site, '5', null), 'https://vc.cabinet.oneroyal.com/ar/partner/optional-sharing/5/');
+  assert.equal(P.originForSite(site), 'https://*.oneroyal.com/*');
+  const other = { id: 'x', name: 'X', pattern: 'https://portal.example.com/*/ib/{id}/commissions', batchUrl: 'https://portal.example.com/en/ib/{id}/commissions' };
+  assert.deepEqual(P.validateSite(other), []);
+  const sites = P.DEFAULT_SITES.concat([other]);
+  const m = P.matchSite('https://portal.example.com/ar/ib/42/commissions?tab=1', sites);
+  assert.equal(m.site.id, 'x');
+  assert.equal(m.agentId, '42');
+  assert.equal(P.matchSite('https://portal.example.com/ar/ib/42/profile', sites), null);
+  assert.equal(P.siteAgentUrl(other, '7', 'https://portal.example.com/ar/ib/42/commissions?tab=1'), 'https://portal.example.com/ar/ib/7/commissions?tab=1');
+  assert.ok(P.validateSite({ name: '', pattern: 'portal/{id}' }).length >= 2);
+  const sug = P.suggestSitePattern('https://partners.acme-fx.com/en/agents/9876/rebates');
+  assert.deepEqual(sug, {
+    name: 'Acme-fx',
+    pattern: 'https://partners.acme-fx.com/en/agents/{id}',
+    batchUrl: 'https://partners.acme-fx.com/en/agents/{id}/rebates',
+    sampleId: '9876',
+  });
+  assert.equal(P.effectiveSettings({ saveButtonPattern: 'a' }, { saveButtonPattern: 'b' }).saveButtonPattern, 'b');
+  assert.equal(P.templatesForSite([{ id: 1 }, { id: 2, siteId: 'x' }, { id: 3, siteId: 'y' }], 'x').length, 2);
 });

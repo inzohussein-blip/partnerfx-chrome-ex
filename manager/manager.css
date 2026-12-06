@@ -9,7 +9,8 @@ nav button{background:none;border:0;color:#d1d5db;padding:18px 14px;cursor:point
 nav button.active{color:#fbbf24;border-bottom-color:#fbbf24}
 .tab{display:none;padding:20px 24px}
 .tab.active{display:flex;gap:20px;align-items:flex-start}
-#tab-batch.active,#tab-results.active,#tab-settings.active{display:block}
+#tab-batch.active,#tab-results.active,#tab-settings.active,#tab-history.active{display:block}
+td button{padding:4px 8px;font-size:12px}
 aside{width:290px;flex-shrink:0;background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 aside ul{list-style:none;margin:10px 0;padding:0;max-height:60vh;overflow:auto}
 aside li{padding:8px 10px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}

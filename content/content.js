@@ -21,7 +21,12 @@
     autoSave: false,
     url: location.href,
     batch: null, // {index,total,mode} while a batch job runs here
+    sites: P.DEFAULT_SITES,
   };
+
+  /** Company profile + agent number of the current page, or null. */
+  const here = () => P.matchSite(location.href, state.sites);
+  const currentAgentId = () => (here() || {}).agentId || null;
 
   // ======================================================================
   // DOM scanning
@@ -35,7 +40,15 @@
   const hasMax = (t) => /\(\s*max\s*[:：]/i.test(t);
 
   function candidateInputs(root) {
-    return Array.from((root || document).querySelectorAll('input, textarea')).filter(
+    let sel = 'input, textarea';
+    if (!root && state.settings.fieldSelector) sel = state.settings.fieldSelector;
+    let list;
+    try {
+      list = (root || document).querySelectorAll(sel);
+    } catch (e) {
+      list = (root || document).querySelectorAll('input, textarea');
+    }
+    return Array.from(list).filter(
       (el) => !SKIP_TYPES.has((el.type || '').toLowerCase()) && isVisible(el) && !(host && host.contains(el))
     );
   }
@@ -208,10 +221,11 @@
   }
 
   function agentInfo() {
-    const id = P.agentIdFromUrl(location.pathname);
+    const h = here();
+    const id = h ? h.agentId : null;
     const crumbs = document.querySelectorAll('.breadcrumb li, .breadcrumb-item, nav[aria-label*="breadcrumb" i] li');
     const name = crumbs.length ? textOf(crumbs[crumbs.length - 1]) : '';
-    return { id, name };
+    return { id, name, siteId: h ? h.site.id : '', siteName: h ? h.site.name : '' };
   }
 
   // ======================================================================
@@ -369,8 +383,10 @@
       return { applied: 0, failed: [] };
     }
     const diffRows = res.rows.filter((r) => r.status === 'diff');
+    await backupBefore(res, (currentTemplate() || {}).name);
     const out = applyResult(res);
     await rememberAgentTemplate();
+    refreshUndo();
     const appliedSet = new Set(diffRows.filter((r) => P.nearlyEqual(P.parseNumber(r.field.el.value), r.target)));
     markRows(res.rows, appliedSet);
     renderTable(res, appliedSet);
@@ -380,6 +396,49 @@
     log(msg, out.failed.length ? 'warn' : 'ok');
     if (save && out.applied) await clickSave();
     return out;
+  }
+
+  /** Store the current values of the fields about to change (for undo). */
+  async function backupBefore(res, templateName) {
+    const changing = new Set(res.rows.filter((r) => r.status === 'diff').map((r) => r.field));
+    if (!changing.size) return null;
+    const info = agentInfo();
+    return Store.addHistory({
+      siteId: info.siteId,
+      siteName: info.siteName,
+      agentId: info.id,
+      agentName: info.name,
+      templateName: templateName || '',
+      rules: P.rulesFromFields(state.fields, (f) => changing.has(f)),
+    });
+  }
+
+  async function runUndo() {
+    const info = agentInfo();
+    const b = await Store.lastBackup(info.siteId, info.id);
+    if (!b) return log('لا توجد نسخة احتياطية لهذا الوكيل', 'warn');
+    const when = new Date(b.at).toLocaleString('ar');
+    if (!confirm('استعادة القيم السابقة لـ ' + b.rules.length + ' حقل من نسخة ' + when + '؟')) return;
+    state.fields = scanFields();
+    const res = P.compareFields(state.fields, { rules: b.rules });
+    const out = applyResult(res);
+    const appliedSet = new Set(res.rows.filter((r) => r.status === 'diff' && P.nearlyEqual(P.parseNumber(r.field.el.value), r.target)));
+    markRows(res.rows, appliedSet);
+    state.result = res;
+    renderTable(res, appliedSet);
+    await Store.deleteHistory(b.id);
+    log('تمت استعادة ' + out.applied + ' حقل من نسخة ' + when + (state.autoSave ? '' : ' — اضغط «حفظ الصفحة» لتثبيتها'), 'ok');
+    if (state.autoSave && out.applied) await clickSave();
+    refreshUndo();
+  }
+
+  async function refreshUndo() {
+    if (!shadow) return;
+    const info = agentInfo();
+    const b = info.id ? await Store.lastBackup(info.siteId, info.id) : null;
+    const btn = $('#undo');
+    btn.disabled = !b;
+    btn.title = b ? 'آخر نسخة: ' + new Date(b.at).toLocaleString('ar') + ' — ' + b.rules.length + ' حقل' : 'لا توجد نسخة احتياطية';
   }
 
   async function clickSave() {
@@ -400,20 +459,23 @@
     const info = agentInfo();
     const name = prompt('اسم القالب الجديد (سيأخذ القيم الحالية لـ ' + fields.length + ' حقل):', 'قالب من الوكيل ' + (info.name || info.id));
     if (!name) return;
-    const tpl = await Store.upsertTemplate({ name: name.trim(), rules: P.rulesFromFields(fields) });
-    state.templates = await Store.getTemplates();
+    const tpl = await Store.upsertTemplate({ name: name.trim(), rules: P.rulesFromFields(fields), siteId: info.siteId });
+    state.templates = P.templatesForSite(await Store.getTemplates(), info.siteId);
     state.templateId = tpl.id;
     await Store.setUiState({ lastTemplateId: tpl.id });
     log('تم حفظ القالب «' + tpl.name + '» (' + tpl.rules.length + ' قاعدة)', 'ok');
     runCompare();
   }
 
+  /** agent → template mapping key (company-qualified). */
+  const agentMapKey = (siteId, id) => (siteId && siteId !== 'oneroyal' ? siteId + ':' : '') + id;
+
   async function rememberAgentTemplate() {
-    const id = P.agentIdFromUrl(location.pathname);
-    if (!id || !state.templateId) return;
+    const info = agentInfo();
+    if (!info.id || !state.templateId) return;
     const ui = await Store.getUiState();
     const map = Object.assign({}, ui.agentTemplates || {});
-    map[id] = state.templateId;
+    map[agentMapKey(info.siteId, info.id)] = state.templateId;
     await Store.setUiState({ agentTemplates: map, lastTemplateId: state.templateId });
   }
 
@@ -500,6 +562,7 @@
       <button class="btn primary" id="apply">تعبئة الفروقات</button>
       <button class="btn" id="save">حفظ الصفحة</button>
       <button class="btn" id="capture" title="إنشاء قالب من القيم الحالية لهذا الوكيل">التقاط كقالب</button>
+      <button class="btn" id="undo" disabled>↶ تراجع</button>
     </div>
     <div class="row">
       <label class="chk"><input type="checkbox" id="autoSave"> حفظ تلقائي بعد التعبئة</label>
@@ -528,6 +591,7 @@
     $('#apply').addEventListener('click', () => runApply({ save: state.autoSave }));
     $('#save').addEventListener('click', clickSave);
     $('#capture').addEventListener('click', captureAsTemplate);
+    $('#undo').addEventListener('click', runUndo);
     $('#autoSave').addEventListener('change', async (e) => {
       state.autoSave = e.target.checked;
       await Store.setUiState({ autoSave: state.autoSave });
@@ -550,7 +614,7 @@
   function render() {
     if (!shadow) return;
     const info = agentInfo();
-    $('#agent').textContent = 'الوكيل #' + (info.id || '?') + (info.name ? ' — ' + info.name : '');
+    $('#agent').textContent = (info.siteName ? info.siteName + ' · ' : '') + 'الوكيل #' + (info.id || '?') + (info.name ? ' — ' + info.name : '');
     const sel = $('#tpl');
     sel.innerHTML = '';
     const none = new Option(state.templates.length ? '— اختر قالباً —' : '— لا توجد قوالب، أنشئ واحداً —', '');
@@ -676,19 +740,20 @@
   // ======================================================================
 
   async function batchStep() {
-    const agentId = P.agentIdFromUrl(location.pathname);
-    if (!agentId) return;
+    const h = here();
+    if (!h) return;
+    const agentId = h.agentId;
     let job;
     try {
-      job = await chrome.runtime.sendMessage({ type: 'batch:ready', agentId });
+      job = await chrome.runtime.sendMessage({ type: 'batch:ready', agentId, siteId: h.site.id });
     } catch (e) {
       return;
     }
     if (!job || !job.template) return;
 
     state.batch = { index: job.index, total: job.total, mode: job.mode };
-    state.settings = Object.assign({}, P.DEFAULT_SETTINGS, job.settings || {});
-    state.templates = await Store.getTemplates();
+    state.settings = P.effectiveSettings(Object.assign({}, P.DEFAULT_SETTINGS, job.settings || {}), h.site);
+    state.templates = P.templatesForSite(await Store.getTemplates(), h.site.id);
     state.templateId = job.template.id;
     buildUi();
     togglePanel(true);
@@ -714,6 +779,7 @@
     if (job.mode === 'audit') return report(res.summary.diff || res.summary.missing ? 'different' : 'match', base);
     if (!res.summary.diff) return report('match', Object.assign(base, { message: 'مطابق — لا حاجة للتعديل' }));
 
+    await backupBefore(res, job.template.name);
     const out = applyResult(res);
     const appliedSet = new Set(res.rows.filter((r) => r.status === 'diff' && P.nearlyEqual(P.parseNumber(r.field.el.value), r.target)));
     markRows(res.rows, appliedSet);
@@ -805,19 +871,22 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   async function loadData() {
-    state.settings = await Store.getSettings();
-    state.templates = await Store.getTemplates();
+    state.sites = await Store.getSites();
+    const h = here();
+    state.settings = P.effectiveSettings(await Store.getSettings(), h && h.site);
+    state.templates = P.templatesForSite(await Store.getTemplates(), h ? h.site.id : '');
     const ui = await Store.getUiState();
     state.autoSave = !!ui.autoSave;
     state.panelWasOpen = !!ui.panelOpen;
-    const id = P.agentIdFromUrl(location.pathname);
-    const mapped = id && ui.agentTemplates && ui.agentTemplates[id];
+    const id = h && h.agentId;
+    const mapped = id && ui.agentTemplates && ui.agentTemplates[agentMapKey(h.site.id, id)];
     const pick = [state.templateId, mapped, ui.lastTemplateId].find((x) => x && state.templates.some((t) => t.id === x));
     state.templateId = pick || '';
   }
 
   async function onPage() {
-    if (!P.agentIdFromUrl(location.pathname)) {
+    state.sites = await Store.getSites();
+    if (!here()) {
       if (host) host.style.display = 'none';
       return;
     }
@@ -826,6 +895,7 @@
     host.style.display = '';
     state.fields = scanFields();
     render();
+    refreshUndo();
     if (state.panelWasOpen) {
       // reopen after a reload (e.g. after saving) and compare once fields are rendered
       togglePanel(true);
@@ -836,7 +906,7 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.type === 'panel:toggle') {
-      if (!P.agentIdFromUrl(location.pathname)) {
+      if (!here()) {
         sendResponse({ ok: false, reason: 'not-agent-page' });
         return;
       }
@@ -858,6 +928,11 @@
   });
 
   chrome.storage.onChanged.addListener((changes) => {
+    if (changes.history) refreshUndo();
+    if (changes.sites) {
+      onPage();
+      return;
+    }
     if (changes.templates || changes.settings) {
       loadData().then(() => (state.result ? runCompare() : render()));
     }
