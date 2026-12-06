@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "PartnerFX — قوالب العمولات",
+  "short_name": "PartnerFX",
+  "version": "1.0.0",
+  "description": "تعبئة ومقارنة قوالب العمولات تلقائياً في بوابة الوكيل (Optional sharing).",
+  "permissions": ["storage", "alarms", "activeTab"],
+  "host_permissions": ["https://*.oneroyal.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "PartnerFX",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_page": "manager/manager.html",
+  "content_scripts": [
+    {
+      "matches": ["https://*.oneroyal.com/*"],
+      "js": ["lib/core.js", "lib/store.js", "content/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

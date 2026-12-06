@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>PartnerFX — إدارة قوالب العمولات</title>
+<link rel="stylesheet" href="manager.css">
+</head>
+<body>
+<header>
+  <h1>PartnerFX <small>قوالب العمولات</small></h1>
+  <nav>
+    <button data-tab="templates" class="active">القوالب</button>
+    <button data-tab="batch">التشغيل الجماعي</button>
+    <button data-tab="results">النتائج</button>
+    <button data-tab="settings">الإعدادات</button>
+  </nav>
+</header>
+
+<!-- ============ Templates ============ -->
+<section id="tab-templates" class="tab active">
+  <aside>
+    <div class="row">
+      <button class="primary" id="tplNew">+ قالب جديد</button>
+    </div>
+    <ul id="tplList"></ul>
+    <div class="row">
+      <button id="tplExport">تصدير الكل (JSON)</button>
+      <label class="filebtn">استيراد JSON<input type="file" id="tplImport" accept=".json,application/json" hidden></label>
+    </div>
+  </aside>
+  <div class="editor" id="editor">
+    <p class="empty" id="editorEmpty">اختر قالباً من القائمة أو أنشئ قالباً جديداً.<br>أسهل طريقة: افتح صفحة وكيل قيمه صحيحة واضغط «التقاط كقالب» في لوحة الصفحة.</p>
+    <div id="editorForm" hidden>
+      <label>اسم القالب<input id="tplName" type="text"></label>
+      <label>القواعد — سطر لكل حقل:
+        <textarea id="tplRules" spellcheck="false" placeholder="Classic Cryptos\Classic Crypto 1 = 4.5&#10;Classic Cryptos\Classic Crypto 2 = 50%&#10;Classic ETFs\* = 0"></textarea>
+      </label>
+      <div class="help">
+        <b>الصيغة:</b> <code>اسم الحقل = القيمة</code> أو الصق مباشرة من Excel (عمودان: الاسم ثم القيمة).<br>
+        • القيمة رقم (<code>4.5</code> أو <code>4,5</code>) أو <b>نسبة من الحد الأقصى</b> مثل <code>50%</code>.<br>
+        • اسم الحقل كما يظهر في الصفحة (بدون <code>(max: …)</code>)، ويمكن استخدام العنوان الكامل مثل <code>MT5 RoyalPlatforms-Real / Classic Energies</code>.<br>
+        • <code>*</code> تطابق أي نص: <code>Classic Cryptos\* = 0</code>. القواعد المحددة تتقدم على قواعد <code>*</code>.<br>
+        • الأسطر التي تبدأ بـ <code>#</code> ملاحظات.
+      </div>
+      <div id="tplErrors" class="errors"></div>
+      <div class="row">
+        <button class="primary" id="tplSave">حفظ القالب</button>
+        <button id="tplDup">نسخ</button>
+        <button class="danger" id="tplDel">حذف</button>
+        <span id="tplMsg" class="msg"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Batch ============ -->
+<section id="tab-batch" class="tab">
+  <div class="card">
+    <h2>تشغيل قالب على عدة وكلاء</h2>
+    <p class="help">ستفتح الإضافة صفحة كل وكيل بالترتيب، تقارن القيم مع القالب، وتعبّئ الفروقات وتضغط حفظ (حسب الوضع). يجب أن تكون مسجّل الدخول في البوابة.</p>
+    <label>رقم الوكيل في كل سطر — ويمكن تحديد قالب مختلف لكل وكيل: <code>657418, اسم القالب</code>
+      <textarea id="batchList" class="short" spellcheck="false" placeholder="657418&#10;655971, Classic 64%"></textarea>
+    </label>
+    <div class="grid">
+      <label>القالب الافتراضي (للأسطر بدون قالب)<select id="batchTpl"></select></label>
+      <label>الوضع
+        <select id="batchMode">
+          <option value="audit">مقارنة فقط (تقرير بدون تعديل)</option>
+          <option value="fill">تعبئة الفروقات + حفظ</option>
+        </select>
+      </label>
+      <label>التبويب
+        <select id="batchTab"></select>
+      </label>
+    </div>
+    <div id="batchErrors" class="errors"></div>
+    <div class="row">
+      <button class="primary" id="batchStart">بدء التشغيل</button>
+      <button class="danger" id="batchStop">إيقاف</button>
+      <span id="batchProgress" class="msg"></span>
+    </div>
+    <p class="help warn">نصيحة: جرّب أولاً بوضع «مقارنة فقط»، ثم «تعبئة + حفظ» على وكيل واحد وتأكد من النتيجة في البوابة قبل تشغيل قائمة كاملة.</p>
+  </div>
+</section>
+
+<!-- ============ Results ============ -->
+<section id="tab-results" class="tab">
+  <div class="card">
+    <div class="row">
+      <h2 style="flex:1">نتائج آخر تشغيل</h2>
+      <button id="resCsv">تصدير CSV</button>
+      <button id="resClear">مسح</button>
+    </div>
+    <div id="resSummary" class="help"></div>
+    <table id="resTable">
+      <thead><tr><th>#</th><th>الوكيل</th><th>القالب</th><th>النتيجة</th><th>تفاصيل</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ Settings ============ -->
+<section id="tab-settings" class="tab">
+  <div class="card">
+    <h2>الإعدادات</h2>
+    <div class="grid">
+      <label>رابط صفحة الوكلاء (الرقم يضاف في النهاية)<input id="setBaseUrl" type="text" dir="ltr"></label>
+      <label>نص زر الحفظ (تعبير نمطي، مفصول بـ |)<input id="setSavePattern" type="text" dir="ltr"></label>
+      <label>محدد CSS لزر الحفظ (اختياري، يتقدم على النص)<input id="setSaveSelector" type="text" dir="ltr" placeholder="form button[type=submit]"></label>
+      <label>الفاصل العشري عند الكتابة
+        <select id="setSep">
+          <option value="auto">تلقائي (حسب الحقل)</option>
+          <option value=".">نقطة 0.5</option>
+          <option value=",">فاصلة 0,5</option>
+        </select>
+      </label>
+      <label>انتظار بعد الحفظ (ملّي ثانية)<input id="setSaveWait" type="number" min="500" step="500"></label>
+      <label>مهلة ظهور الحقول (ملّي ثانية)<input id="setFieldWait" type="number" min="2000" step="1000"></label>
+      <label>تأخير بين الوكلاء (ملّي ثانية)<input id="setNavDelay" type="number" min="0" step="500"></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="setSave">حفظ الإعدادات</button>
+      <button id="setReset">استعادة الافتراضي</button>
+      <span id="setMsg" class="msg"></span>
+    </div>
+  </div>
+</section>
+
+<script src="../lib/core.js"></script>
+<script src="../lib/store.js"></script>
+<script src="manager.js"></script>
+</body>
+</html>
